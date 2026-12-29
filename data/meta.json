@@ -1,0 +1,1 @@
+{"kdf": "PBKDF2", "hash": "SHA-256", "iterations": 600000, "salt": "kFbST+Jhwooww0UN9rOfng==", "norm": "NFKC", "cipher": "AES-256-GCM", "files": {"check": "check-16f8f86a.bin", "bank": "bank-2aa9bced.bin", "fonts": "fonts-66de393f.bin"}}
