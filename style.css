@@ -314,3 +314,7 @@ b,strong{font-family:var(--go)}
 .plan-fig .si{padding:.55em .9em}.plan-fig .si p{margin:0;padding-left:1em;text-indent:-1em}
 .plan-fig .arw{width:0;height:0;margin:.35em auto;border:.75em solid transparent;border-top:.7em solid currentColor;border-bottom:0}
 @container(max-width:520px){.plan-fig{margin-left:0}.plan-fig .st{grid-template-columns:minmax(0,1fr)}.plan-fig .sh{border-right:0;border-bottom:var(--line) solid currentColor}}
+
+.yolist td:first-child{white-space:nowrap}.fig .lg .blank{margin:0}
+.part{display:flex;align-items:center;justify-content:space-between;gap:.8em;margin:1.1em 0 .5em}.part h4{margin:0;font-family:var(--go);font-weight:normal;font-size:1.08em}.part small{margin-left:.8em;font-size:.8em;color:var(--ink-sub)}
+.rg .pp .no{white-space:nowrap}.rg .pp i{white-space:nowrap}.rg .ut{font-family:var(--go);font-size:.98em;line-height:1.45}

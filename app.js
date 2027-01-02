@@ -1,9 +1,10 @@
 function startApp(B,ENV){
 const app=document.getElementById('app'), bar=document.getElementById('bar');
 B.qs.forEach((q,i)=>{if(q.id==null)q.id=i});
-const BYID=new Map(B.qs.map(q=>[String(q.id),q]));
+const BYID=new Map(B.qs.concat(B.yq||[]).map(q=>[String(q.id),q]));
 B.links.forEach(q=>BYID.set(q.id,q));
 const SCRIPT=new Map(B.scripts.map(x=>[x.t,x]));
+(B.yosou||[]).forEach(e=>e.g.forEach((g,i)=>SCRIPT.set(`y${e.no}-${i+1}`,Object.assign({yo:1},g)))); // the fixed rounds: scene, texts and questions belong together
 const CIRC='①②③④⑤⑥⑦⑧⑨';
 const TYPES=[['c1','空欄補充'],['c2','空欄の組合せ（2つ）'],['c3','空欄の組合せ（3つ）'],['c32','語句群から選ぶ組合せ'],
  ['cts','語句と記述の組合せ'],['css','記述と記述の組合せ'],['pos4','最も適当なもの'],['neg4','適当でないもの'],['tf2','正誤の組合せ（2つ）'],['tf3','正誤の組合せ（3つ）'],
@@ -11,12 +12,14 @@ const TYPES=[['c1','空欄補充'],['c2','空欄の組合せ（2つ）'],['c3','
 const TYPE_NAME=Object.fromEntries(TYPES);
 const KEY='kousei-ct-v2';
 const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
-let store=ls.get(KEY)||{}; store.wrong=store.wrong||{}; store.hist=store.hist||{};
+let store=ls.get(KEY)||{}; store.wrong=store.wrong||{}; store.hist=store.hist||{}; store.yo=store.yo||{};
+// the ranges follow the 53 units of the handout (u:2); results kept for the old 30-page ranges do not fit them
+const toUnits=o=>{if(o.u!==2){o.hist={};o.u=2}return o}; toUnits(store);
 const save=()=>ls.set(KEY,store);
 let cfg={chunks:[0],count:20,types:TYPES.map(t=>t[0]),mode:'all',limit:'none',tab:'unit'};
-const c0=ls.get(KEY+'-cfg'); if(c0) {cfg=Object.assign(cfg,c0);if(!c0.v2)cfg.types=[...cfg.types,'fig']}
+const c0=ls.get(KEY+'-cfg'); if(c0) {cfg=Object.assign(cfg,c0);if(!c0.v2)cfg.types=[...cfg.types,'fig'];if(c0.u!==2)cfg.chunks=[0]}
 cfg.chunks=new Set(cfg.chunks); cfg.types=new Set(cfg.types.filter(t=>TYPE_NAME[t]));
-const saveCfg=()=>ls.set(KEY+'-cfg',{chunks:[...cfg.chunks],count:cfg.count,types:[...cfg.types],mode:cfg.mode,limit:cfg.limit,tab:cfg.tab,v2:1});
+const saveCfg=()=>ls.set(KEY+'-cfg',{chunks:[...cfg.chunks],count:cfg.count,types:[...cfg.types],mode:cfg.mode,limit:cfg.limit,tab:cfg.tab,v2:1,u:2});
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
@@ -33,7 +36,7 @@ function fmt(s,no){
   h=h.replace(/«»/g,no!=null?`<span class="abox"><span class="n">${no}</span></span>`:'');
   h=h.replace(/下線部([ⓐ-ⓕ])/g,(m,c)=>'下線部'+umark(String.fromCharCode(97+UMARK.indexOf(c)),false));
   h=circ(h);
-  h=h.replace(/(<span class="(?:cn|blank)">[^<]*<\/span>[～・](?:<span class="(?:cn|blank)">[^<]*<\/span>)(?:・<span class="blank">[^<]*<\/span>)*)/g,'<span class="nb">$1</span>');
+  h=h.replace(/(<span class="(?:cn|blank)">[^<]*<\/span>[～・](?:<span class="(?:cn|blank)">[^<]*<\/span>))/g,'<span class="nb">$1</span>');
   // standalone latin labels (生徒A, 記述a・b, カードa～c, A国) are set in bold serif, as on the printed paper
   h=h.replace(/(^|[^\x00-\x7f])([a-eA-EXYT])(?=[^\x00-\x7f]|$)/g,'$1<span class="L">$2</span>');
   h=h.replace(/(<\/span>[～・と])([a-eA-E])(?=[^\x00-\x7f]|$)/g,'$1<span class="L">$2</span>');
@@ -61,15 +64,11 @@ function lab(s){ // short option labels like "アとイ", "b → c → d", "aと
 }
 function hashOf(n){let x=n*2654435761>>>0;return x}
 
-const countBy={}; B.qs.forEach(q=>{countBy[q.chunk]=(countBy[q.chunk]||0)+1});
-function chunkInfo(c){
-  const ch=B.chunks[c], prints=[];
-  ch.secs.forEach(([p])=>{if(!p)return;const k=p.replace(B.W,'').replace(/\s+/g,''); if(!prints.includes(k)) prints.push(k)});
-  const secs=ch.secs.map(x=>x[1].replace(/^\d+\.\s*/,'')).filter((v,i,a)=>v&&a.indexOf(v)===i);
-  return {prints,secs};
-}
+const UNITQ=B.qs.filter(q=>!q.x); // x: needs two units at once, or was left out of the handout; still used in the set papers
+const countBy={}; UNITQ.forEach(q=>{countBy[q.chunk]=(countBy[q.chunk]||0)+1});
+const pageOf=q=>`No.${B.chunks[q.chunk].no} ${esc(B.chunks[q.chunk].t)} p.${q.p}`;
 function pool(){
-  let p=B.qs.filter(q=>cfg.chunks.has(q.chunk)&&cfg.types.has(q.type));
+  let p=UNITQ.filter(q=>cfg.chunks.has(q.chunk)&&cfg.types.has(q.type));
   if(cfg.mode==='wrong') p=p.filter(q=>store.wrong[q.id]);
   return p;
 }
@@ -91,13 +90,13 @@ const wrongQs=()=>Object.keys(store.wrong).map(k=>BYID.get(k)).filter(Boolean);
 const mmss=s=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
 
 /* ---------- cover ---------- */
+const partOn=p=>{for(let c=p.a;c<=p.b;c++)if(!cfg.chunks.has(c))return false;return true};
 function unitTab(){
-  const rg=B.chunks.map((ch,c)=>{
-    const inf=chunkInfo(c), h=store.hist[c], last=h&&h[h.length-1], s=inf.secs;
-    const sc=s.length>4?s.slice(0,2).join('・')+' … '+s[s.length-1]:s.join('・');
-    return `<button class="rg" id="rg${c}" data-c="${c}" aria-pressed="${cfg.chunks.has(c)}"><span class="pp">pp.${ch.from}–${ch.to}<i>${countBy[c]||0}問</i></span><span class="pr">${esc(inf.prints.join(' ／ '))}</span><span class="sc">${esc(sc)}</span>${last?`<span class="hs">前回 ${last.c}/${last.n}問正解（${last.d}）</span>`:''}</button>`}).join('');
+  const card=(ch,c)=>{const h=store.hist[c], last=h&&h[h.length-1];
+    return `<button class="rg" id="rg${c}" data-c="${c}" aria-pressed="${cfg.chunks.has(c)}"><span class="pp"><span class="no">No.${ch.no}</span><i>p.${ch.from}–${ch.to}・${countBy[c]||0}問</i></span><span class="ut">${esc(ch.t)}</span><span class="sc">${esc(ch.secs.length>4?ch.secs.slice(0,3).join('・')+' ほか':ch.secs.join('・'))}</span>${last?`<span class="hs">前回 ${last.c}/${last.n}問正解（${last.d}）</span>`:''}</button>`};
+  const rg=B.parts.map((p,k)=>`<div class="part"><h4>${esc(p.t)}<small>No.${p.a+1}–${p.b+1}</small></h4><button class="chip" data-part="${k}">${partOn(p)?'この部を解除':'この部を選択'}</button></div><div class="ranges">${B.chunks.slice(p.a,p.b+1).map((ch,i)=>card(ch,p.a+i)).join('')}</div>`).join('');
   return `<h3>出題範囲<small>複数選択可</small><span style="flex:1"></span><button class="chip" id="allr">すべて選択</button><button class="chip" id="noner">選択解除</button></h3>
-      <div class="ranges">${rg}</div>
+      ${rg}
       <h3>出題形式<small>${TYPES.length}形式</small><span style="flex:1"></span><button class="chip" id="allt">すべて</button><button class="chip" id="nonet">解除</button></h3>
       <div class="chips">${TYPES.map(([k,n])=>`<button class="chip" data-t="${k}" aria-pressed="${cfg.types.has(k)}">${n}</button>`).join('')}</div>
       <h3>出題方法</h3>
@@ -110,6 +109,11 @@ function unitTab(){
       <div class="chips"><button class="chip" data-l="none" aria-pressed="${cfg.limit!=='auto'}">計るだけ</button><button class="chip" data-l="auto" aria-pressed="${cfg.limit==='auto'}">制限あり（<span id="lim"></span>）</button></div>
       <div class="startrow"><button class="btn primary" id="start">試験開始</button></div>`;
 }
+function yoTab(){
+  return `<h3>予想問題<small>全${B.yosou.length}回</small></h3>
+      <p class="hint">本番と同じ大問6題・解答番号32・100点・60分。1回ごとに場面・資料・問いを固定してあり，何度解いても同じ内容です。</p>
+      <table class="bd yolist">${B.yosou.map(e=>{const r=store.yo[e.no];return `<tr><td>第${e.no}回</td><td class="r">${r?`${r.d}　${mmss(r.sec)}`:''}</td><td class="r">${r?`${r.sc}点${r.n>1?`（最高${r.best}点）`:''}`:'未受験'}</td><td class="r"><button class="chip" data-yo="${e.no}">${r?'もう一度解く':'始める'}</button></td></tr>`}).join('')}</table>`;
+}
 function setTab(){
   const past=store.sets.slice().reverse().slice(0,12).map(s=>`<tr><td>第${s.no}回</td><td class="r">${s.d}</td><td class="r">${s.sc}点</td><td class="r">${mmss(s.sec)}</td><td class="r"><button class="chip" data-redo="${s.no}">もう一度解く</button></td></tr>`).join('');
   return `<h3>1回分のかたち</h3>
@@ -120,9 +124,9 @@ function setTab(){
 }
 function recTab(){
   const w=wrongQs(), by={}; w.forEach(q=>{const k=q.p+'|'+q.s;(by[k]=by[k]||[]).push(q)});
-  const keys=Object.keys(by).sort((a,b)=>parseInt(a)-parseInt(b));
+  const keys=Object.keys(by).sort((a,b)=>parseInt(a)-parseInt(b)||a.localeCompare(b));
   return `<h3>間違えた問題<small>${w.length}問</small><span style="flex:1"></span>${w.length?`<button class="chip" id="redoall">${w.length>32?'この中から32問':'すべて'}解き直す</button>`:''}</h3>
-      ${w.length?`<table class="bd">${keys.map(k=>`<tr><td>${B.W}集 p.${by[k][0].p}　${esc(B.secs[by[k][0].s][1])}</td><td class="r">${by[k].length}問</td><td class="r"><button class="chip" data-rw="${k}">解き直す</button></td></tr>`).join('')}</table>`:`<p class="hint">まだありません。間違えた問題は，ここに${B.W}のページごとに並びます。</p>`}
+      ${w.length?`<table class="bd">${keys.map(k=>`<tr><td>${pageOf(by[k][0])}　${esc(B.secs[by[k][0].s][1])}</td><td class="r">${by[k].length}問</td><td class="r"><button class="chip" data-rw="${k}">解き直す</button></td></tr>`).join('')}</table>`:`<p class="hint">まだありません。間違えた問題は，ここに${B.W}の順に並びます。</p>`}
       <h3>分野別の正答率</h3>${Object.keys(store.stat.f).length?`<table class="bd">${meterRows(store.stat.f,k=>FIELDS[k])}</table>`:'<p class="hint">採点すると表示されます。</p>'}
       <h3>設問の型別の正答率</h3>${Object.keys(store.stat.m).length?`<table class="bd">${meterRows(store.stat.m,k=>FORMS[k])}${store.stat.fig[1]?meterRows({x:store.stat.fig},()=>'うち図・表・資料を読む問題'):''}</table>`:'<p class="hint">採点すると表示されます。</p>'}
       <h3>記録を別の端末へ移す</h3>
@@ -137,9 +141,9 @@ function renderCover(){
   const left=cur?cur.ans.filter(a=>a==null).length:0;
   app.innerHTML=`<div class="wrap single"><div class="sheets">${sheet(`<div class="body">
     <h1 class="subj">公共<span class="c">，</span>政治<span class="c">・</span>経済</h1>
-    ${cur?`<div class="notice resume"><p>${cur.kind==='set'?`セット演習 第${cur.no}回`:'単元テスト'}が途中です（残り${left}問）。</p><div class="startrow"><button class="btn primary" id="resume">続きから解く</button><button class="btn" id="drop">やめて消す</button></div></div>`:''}
-    <div class="tabs" role="tablist">${[['unit','単元テスト'],['set','セット演習'],['rec','記録']].map(([k,n])=>`<button role="tab" data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('')}</div>
-    <div class="ctl">${tab==='set'?setTab():tab==='rec'?recTab():unitTab()}<div class="err" id="err" role="status"></div></div>
+    ${cur?`<div class="notice resume"><p>${cur.kind==='yo'?`予想問題 第${cur.no}回`:cur.kind==='set'?`セット演習 第${cur.no}回`:'単元テスト'}が途中です（残り${left}問）。</p><div class="startrow"><button class="btn primary" id="resume">続きから解く</button><button class="btn" id="drop">やめて消す</button></div></div>`:''}
+    <div class="tabs" role="tablist">${[['unit','単元テスト'],['yo','予想問題'],['set','セット演習'],['rec','記録']].map(([k,n])=>`<button role="tab" data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('')}</div>
+    <div class="ctl">${tab==='yo'?yoTab():tab==='set'?setTab():tab==='rec'?recTab():unitTab()}<div class="err" id="err" role="status"></div></div>
     <div class="notice"><h2>注意事項</h2><ol>
       <li>解答は，問題中の選択肢を押すか，解答用紙の該当する番号の楕円を塗りつぶすこと。同じ箇所をもう一度押すと消える。</li>
       <li>解答番号は，問題中の <span class="abox" style="margin:0">1</span> などで示してある。</li>
@@ -152,7 +156,8 @@ function renderCover(){
   if(tab==='unit'){
     const upd=()=>{const n=pool().length,m=Math.min(cfg.count,n);$('#avail').textContent=`選択中の条件で出題できる問題：${n.toLocaleString()}問`;$('#start').disabled=!n;$('#lim').textContent=`${limitFor(m)/60}分`;saveCfg()};
     const re=()=>{saveCfg();const y=scrollY;renderCover();scrollTo(0,y)};
-    all('.rg',b=>{const c=+b.dataset.c;cfg.chunks.has(c)?cfg.chunks.delete(c):cfg.chunks.add(c);b.setAttribute('aria-pressed',cfg.chunks.has(c));upd()});
+    all('.rg',b=>{const c=+b.dataset.c;cfg.chunks.has(c)?cfg.chunks.delete(c):cfg.chunks.add(c);b.setAttribute('aria-pressed',cfg.chunks.has(c));app.querySelectorAll('[data-part]').forEach(x=>x.textContent=partOn(B.parts[x.dataset.part])?'この部を解除':'この部を選択');upd()});
+    all('[data-part]',b=>{const p=B.parts[b.dataset.part],on=partOn(p);for(let c=p.a;c<=p.b;c++)on?cfg.chunks.delete(c):cfg.chunks.add(c);re()});
     on('#allr',()=>{B.chunks.forEach((_,c)=>cfg.chunks.add(c));re()});
     on('#noner',()=>{cfg.chunks.clear();re()});
     on('#allt',()=>{TYPES.forEach(t=>cfg.types.add(t[0]));re()});
@@ -170,6 +175,7 @@ function renderCover(){
     upd();
   }
   on('#startset',()=>startSet());
+  all('[data-yo]',b=>startYo(+b.dataset.yo));
   all('[data-redo]',b=>redoSet(+b.dataset.redo));
   on('#redoall',()=>startTest(null,0,shuffle(wrongQs()).slice(0,32)));
   all('[data-rw]',b=>{const [p,s]=b.dataset.rw.split('|').map(Number);startTest(null,0,shuffle(wrongQs().filter(q=>q.p===p&&q.s===s)).slice(0,32))});
@@ -177,7 +183,7 @@ function renderCover(){
   on('#cpy',async()=>{const t=$('#io');if(!t.value)t.value=JSON.stringify({kt:2,store});try{await navigator.clipboard.writeText(t.value);$('#err').textContent='コピーしました。'}catch(e){t.select();$('#err').textContent='自動でコピーできませんでした。選択された文字を手でコピーしてください。'}});
   on('#imp',()=>{let o=null;try{o=JSON.parse($('#io').value)}catch(e){}
     if(!o||o.kt!==2||!o.store||!o.store.wrong){$('#err').textContent='記録として読み取れませんでした。書き出した文字を全部貼り付けてください。';return}
-    store=o.store;save();renderCover();$('#err').textContent='記録を読み込みました。'});
+    store=toUnits(o.store);save();renderCover();$('#err').textContent='記録を読み込みました。'});
   window.scrollTo(0,0);
 }
 const limitFor=n=>Math.max(5,Math.round(n*60/32))*60;
@@ -196,6 +202,7 @@ function castAB(q,xy){
   // printed papers use students A and B in the 公共 part and X and Y in the 政治・経済 part
   const m=xy===true?{A:'X',B:'Y',X:'X',Y:'Y'}:{X:'A',Y:'B'};
   const c=Object.assign({},q);
+  if(q.yo){c.stem=q.solo;return c}
   delete c._um;
   if(c.stem) c.stem=c.stem.replace(/生徒([ABXY])/g,(s,x)=>'生徒'+(m[x]||x));
   if(c.spk) c.spk=c.spk.map(x=>m[x]||x);
@@ -229,6 +236,7 @@ function begin(t){
   t.qs=[].concat(...t.groups.map(g=>g.qs));
   t.qs.forEach((q,i)=>{if(q.type==='pick')Object.defineProperty(q,'ans',{get:()=>t.ans[i]==null?-1:t.ans[i]});
     if(q.type==='link')Object.defineProperty(q,'ans',{get:()=>t.ans[i-1]==null?-1:q.by[t.ans[i-1]]})});
+
   t.pts=t.pts||t.qs.filter(q=>q.type!=='pick').map(()=>3);
   if(t.pts.length<t.qs.length){const p=t.pts.slice();t.pts=t.qs.map(q=>q.type==='pick'?0:p.shift())}
   t.ans=t.ans||new Array(t.qs.length).fill(null);
@@ -243,6 +251,8 @@ function unpack(c){
 }
 function keep(){if(T&&!T.done)ls.set(KEY+'-cur',pack(T))}
 function resume(c){const t=unpack(c);if(!t){ls.del(KEY+'-cur');renderCover();return}begin(t)}
+const PTS=[3,3,3,3,3,3,3,4,3,3,3,3,3,4,3,3,3,3,3,4,3,3,3,3,3,4,3,3,3,3,3,3];
+function startYo(no){const e=B.yosou.find(x=>x.no===no);begin({kind:'yo',no,limit:3600,pts:PTS.slice(),groups:e.g.map((g,i)=>({sc:`y${no}-${i+1}`,qs:g.q.map(id=>Object.assign({},BYID.get(id)))}))})}
 function redoSet(no){const s=store.sets.find(x=>x.no===no);if(!s)return;const t=unpack(Object.assign({kind:'set',limit:3600,sec:0,ans:null},s,{sec:0,ans:null}));if(t)begin(t);else $('#err').textContent='この回の問題は今の版にないため，開けませんでした。'}
 
 /* ---------- one full paper: 12 + 13 + 19 + 19 + 19 + 18 = 100 points, 32 questions ---------- */
@@ -344,6 +354,7 @@ function opening(b,k,q){ // the sentence that carries the story to this question
 function setScript(g){
   const x=SCRIPT.get(g.sc);
   g.lead={x,n:g.qs.length};
+  if(x.yo){g.qs.forEach(q=>{q.stem=BYID.get(q.id).stem});return}
   g.qs.forEach((q,k)=>{
     const o=opening(x.Q[k],k,q), T=q.topic, S=q.stem, who=(q.sp||q.spk||[]).includes('T'), c=/生徒X/.test(o+x.I)?'XY':'AB';
     const m=/(?:メモ|ノート|会話文|先生の説明)中の[^]*$/.exec(S);
@@ -400,9 +411,9 @@ const numJ=v=>{const k=Math.round(v*100)/100;return Math.abs(k).toLocaleString('
 const half=t=>String(t).replace(/^（/,'（');
 const tw=t=>[...String(t)].reduce((w,c)=>w+(/[\x00-\x7f（）「」]/.test(c)?5:10),0);
 // years: written in full first and at the turn of the century, then by two digits
-function yearLabels(x,shown,gap){let prev='',at=-99;return x.map((t,i)=>{if(!shown(i))return null;const m=/^(1[89]|20)(\d\d)$/.exec(t);if(!m)return t;const r=m[1]===prev||(i-at)*gap<22?m[2]:t;prev=m[1];at=r.length>2?i:-99;return r})}
+function yearLabels(x,shown,gap,ev=1){let prev='',at=-99;return x.map((t,i)=>{if(!shown(i))return null;const m=/^(1[89]|20)(\d\d)$/.exec(t);if(!m)return t;const r=m[1]===prev||(i-at)*gap<22||at>=0&&gap*ev<17||prev&&gap*ev<17?m[2]:t;prev=m[1];at=r.length>2?i:-99;return r})}
 function lineFig(f){
-  const bar=f.kind==='bar',n=f.x.length,ticks=[];
+  const stk=f.kind==='stack',bar=f.kind==='bar'||stk,n=f.x.length,ticks=[];
   for(let v=f.ymin;v<=f.ymax+1e-9;v+=f.step)ticks.push(Math.round(v*100)/100);
   const nw=Math.max(...ticks.map(v=>tw(numJ(v)))),W=f.square?Math.min(FW,250):Math.min(FW,330),l=nw+8,r=f.xl&&!f.square?tw(f.xl)+8:14,t=f.yl?22:8;
   const long=!/^\d{2,4}$/.test(f.x[0])&&!f.square&&f.x.some(z=>/～/.test(z));
@@ -412,28 +423,66 @@ function lineFig(f){
   let ev=f.every||1;const gap=X(1)-X(0),wide=long?12:Math.max(...f.x.map((z,i)=>tw(/^(1[89]|20)\d\d$/.test(z)?'00':z)))+(f.x.some(z=>/^\d{4}$/.test(z))&&f.every?7:3);
   if(!f.square)while(gap*ev<wide)ev++;
   const base=f.every>1&&/^\d{4}$/.test(f.x[0])?(ev-(+f.x[0]%ev))%ev:0;
-  const shown=i=>f.square||(i-base>=0&&(i-base)%ev===0),lab=yearLabels(f.x,shown,gap);
+  const shown=i=>f.square||(i-base>=0&&(i-base)%ev===0),lab=yearLabels(f.x,shown,gap,ev),first=lab.findIndex(z=>z!=null),nudge=/^\d{4}$/.test(lab[first])&&!f.square?Math.max(0,17-gap*ev):0;
   let s=HATCH;
   if(f.square) s+=`<path d="M${l} ${t}H${W-r}V${H-b}H${l}z" fill="none" ${INK} stroke-width="${LN}"/>`;
-  ticks.forEach(k=>{s+=(f.square?`<path d="M${l} ${Y(k)}h3" ${INK} stroke-width="${LN}"/>`:`<path d="M${l} ${Y(k)}H${W-r}" ${INK} stroke-width="${LN}"/>`)+svgT(l-5,Y(k)+3.6,numJ(k),'end')});
+  ticks.forEach(k=>{s+=(f.square?`<path d="M${l} ${Y(k)}h3" ${INK} stroke-width="${LN}"/>`:`<path d="M${l} ${Y(k)}H${W-r}" ${INK} stroke-width="${LN}"/>`)+svgT(l-5,Y(k)+3.6,f.step<1&&k?k.toFixed(1):numJ(k),'end')});
   f.x.forEach((x,i)=>{
     if(!bar)s+=`<path d="M${X(i)} ${H-b}v-${ev>1&&!shown(i)?2:3.4}" ${INK} stroke-width="${LN}"/>`;
     if(lab[i]==null)return;
     if(long){const m=/^(\d+)～(\d+)/.exec(x);if(m){s+=svgT(X(i),H-b+12.5,m[1])+svgT(X(i),H-b+36,m[2])+`<path d="M${X(i)+.9} ${H-b+15.5}c-2.4 2.2 -2.4 3.2 -.9 4.6s1.5 2.6 -.9 4.8" fill="none" ${INK} stroke-width=".6"/>`}else{const k=/^(\d+)歳?(以上)$/.exec(x);s+=k?svgT(X(i),H-b+12.5,k[1])+svgT(X(i),H-b+24,k[2]):svgT(X(i),H-b+12.5,x)}}
-    else s+=svgT(X(i),H-b+12.5,lab[i]);
+    else s+=svgT(X(i)-(i===first?nudge:0),H-b+12.5,lab[i]);
   });
-  if(bar){const m=f.series.length,w=Math.min(16.6,(W-l-r)/n*.72/m);f.series.forEach((q,j)=>q.y.forEach((v,i)=>{const x=X(i)-w*m/2+j*w,y0=Y(Math.max(0,f.ymin)),box=`x="${x}" y="${Math.min(Y(v),y0)}" width="${w}" height="${Math.abs(Y(v)-y0)}"`;s+=`<rect ${box} fill="var(--paper)"/><rect ${box} fill="${FILL[j]}" ${INK} stroke-width="${LN}"/>`}))}
+  if(stk){ // stacked columns: positive parts upward, negative parts downward; a line on top for the total
+    const w=Math.min(20,(W-l-r)/n*.6),up=f.x.map(()=>0),dn=f.x.map(()=>0);
+    f.series.filter(q=>!q.ln).forEach((q,j)=>q.y.forEach((v,i)=>{if(!v)return;const a=v>0?up[i]:dn[i],z=a+v;v>0?up[i]=z:dn[i]=z;const box=`x="${X(i)-w/2}" y="${Y(Math.max(a,z))}" width="${w}" height="${Math.abs(Y(a)-Y(z))}"`;s+=`<rect ${box} fill="var(--paper)"/><rect ${box} fill="${FILL[j]}" ${INK} stroke-width="${LN}"/>`}));
+    if(f.ymin<0)s+=`<path d="M${l} ${Y(0)}H${W-r}" ${INK} stroke-width=".85"/>`;
+    f.series.filter(q=>q.ln).forEach(q=>{s+=lineAt(q.y.map((v,i)=>(i?'L':'M')+X(i).toFixed(2)+' '+Y(v).toFixed(2)).join(''),q);q.y.forEach((v,i)=>{s+=mark(q.mk||0,X(i),Y(v))})});
+  }
+  else if(bar){const m=f.series.length,w=Math.min(16.6,(W-l-r)/n*.72/m);f.series.forEach((q,j)=>q.y.forEach((v,i)=>{const x=X(i)-w*m/2+j*w,y0=Y(Math.max(0,f.ymin)),box=`x="${x}" y="${Math.min(Y(v),y0)}" width="${w}" height="${Math.abs(Y(v)-y0)}"`;s+=`<rect ${box} fill="var(--paper)"/><rect ${box} fill="${FILL[j]}" ${INK} stroke-width="${LN}"/>`}))}
   else f.series.forEach(q=>{s+=lineAt(q.y.map((v,i)=>v==null?'':(i&&q.y[i-1]!=null?'L':'M')+X(i).toFixed(2)+' '+Y(v).toFixed(2)).join(''),q);if(q.mk!=null)q.y.forEach((v,i)=>{if(v!=null)s+=mark(q.mk,X(i),Y(v))});if(q.lab&&f.square)s+=svgT(X(q.lab[0]),Y(q.lab[1]),q.name,'middle','class="halo"')});
   if(f.yl)s+=svgT(l-5+(tw(f.yl)>nw?Math.max(0,tw(f.yl)-l+6):0),t-9,f.yl,'end');
   if(f.xl)s+=f.square?svgT((l+W-r)/2,H-3,f.xl):svgT(W-r+7,H-b+12.5,f.xl,'start');
   if(long)s+=svgT(W-r+1,H-b+12.5,'（歳）','start');
-  const only=f.series.length===1&&!f.square, lg=!f.square&&!only?`<div class="lg">${f.series.map((q,j)=>`<span>${bar?`<svg viewBox="0 0 15 10" style="width:1.5em">${`<rect x=".2" y=".2" width="14.6" height="9.6" fill="${FILL[j]}" ${INK} stroke-width="${LN}"/>`}</svg>`:`<svg viewBox="0 0 21 10" style="width:2.1em">${lineAt('M.5 5H20.5',q)}${q.mk!=null?mark(q.mk,10.5,5):''}</svg>`}${/^[A-Z]$/.test(q.name)?`<span class="L">${q.name}</span>`:wa(esc(q.name))}</span>`).join('')}</div>`:'';
+  const only=f.series.length===1&&!f.square, lg=!f.square&&!only?`<div class="lg">${f.series.map((q,j)=>`<span>${bar&&!q.ln?`<svg viewBox="0 0 15 10" style="width:1.5em">${`<rect x=".2" y=".2" width="14.6" height="9.6" fill="${FILL[j]}" ${INK} stroke-width="${LN}"/>`}</svg>`:`<svg viewBox="0 0 21 10" style="width:2.1em">${lineAt('M.5 5H20.5',q)}${q.mk!=null?mark(q.mk,10.5,5):''}</svg>`}${cell(q.name)}</span>`).join('')}</div>`:'';
   return `<svg class="g" viewBox="0 0 ${W} ${H}" style="width:${W/10}em" role="img" aria-label="${esc(f.title||'図')}">${s}</svg>${lg}`;
 }
+// 100% bars lying on their side, one row for each country or year
+function hbarFig(f){
+  const W=Math.min(FW,350),nw=Math.max(...f.rows.map(r=>tw(r[0])))+8,h=17,g=12,w=W-nw-10,t=4;let s=HATCH;
+  f.rows.forEach(([n,v],i)=>{const y=t+i*(h+g),S=v.reduce((a,b)=>a+b,0);let x=nw;s+=svgT(nw-5,y+h/2+3.6,n,'end',/^[A-Z]$/.test(n)?'class="lat"':'');
+    v.forEach((z,j)=>{const d=z/S*w,box=`x="${x.toFixed(2)}" y="${y}" width="${d.toFixed(2)}" height="${h}"`;s+=`<rect ${box} fill="var(--paper)"/><rect ${box} fill="${FILL[(j+3)%5]}" ${INK} stroke-width="${LN}"/>`;const k=z.toFixed(1);if(d>tw(k)+3)s+=svgT(x+d/2,y+h/2+3.6,k,'middle','class="halo"');x+=d})});
+  const b=t+f.rows.length*(h+g)-g+4;s+=`<path d="M${nw} ${b}H${nw+w}" ${INK} stroke-width="${LN}"/>`;[0,20,40,60,80,100].forEach(k=>{s+=`<path d="M${nw+w*k/100} ${b}v3" ${INK} stroke-width="${LN}"/>`+svgT(nw+w*k/100,b+13,k)});s+=svgT(W,b+25,'（％）','end');
+  return `<svg class="g" viewBox="0 0 ${W} ${b+28}" style="width:${W/10}em" role="img" aria-label="${esc(f.title||'図')}">${s}</svg><div class="lg">${f.cats.map((c,j)=>`<span><svg viewBox="0 0 15 10" style="width:1.5em"><rect x=".2" y=".2" width="14.6" height="9.6" fill="${FILL[(j+3)%5]}" ${INK} stroke-width="${LN}"/></svg>${cell(c)}</span>`).join('')}</div>`;
+}
+function pieFig(f){
+  const W=Math.min(FW,300),R0=62,H=184,cx=W/2,cy=92,S=f.parts.reduce((a,p)=>a+p[1],0);let a=-Math.PI/2,s=HATCH;
+  const at=(r,t)=>[cx+r*Math.cos(t),cy+r*Math.sin(t)].map(v=>v.toFixed(2)).join(' ');
+  f.parts.forEach(([n,v],j)=>{const e=a+v/S*2*Math.PI,m=(a+e)/2,big=e-a>Math.PI?1:0,d=`M${at(R0,a)}A${R0} ${R0} 0 ${big} 1 ${at(R0,e)}L${at(f.mid?30:0,e)}${f.mid?`A30 30 0 ${big} 0 ${at(30,a)}`:''}z`;
+    s+=`<path d="${d}" fill="var(--paper)"/><path d="${d}" fill="${FILL[(j+3)%5]}" ${INK} stroke-width="${LN}"/>`;
+    const lx=cx+(R0+9)*Math.cos(m),ly=cy+(R0+13)*Math.sin(m),an=Math.cos(m)>.18?'start':Math.cos(m)<-.18?'end':'middle';
+    const bl=/^⟦(.)⟧$/.exec(n);if(bl){const bx=an==='start'?lx:an==='end'?lx-22:lx-11;s+=`<rect x="${bx}" y="${ly-9}" width="22" height="12.4" fill="var(--paper)" ${INK} stroke-width=".85"/>`+svgT(bx+11,ly+1.2,bl[1])}else s+=svgT(lx,ly,n,an);
+    s+=svgT(lx,ly+(bl?14:11.5),v.toFixed(1)+'％',an);a=e});
+  if(f.mid)f.mid.split('/').forEach((t,i,z)=>{s+=svgT(cx,cy+3.6+(i-(z.length-1)/2)*12,t)});
+  return `<svg class="g" viewBox="0 0 ${W} ${H}" style="width:${W/10}em" role="img" aria-label="${esc(f.title||'図')}">${s}</svg>`;
+}
+// points on two scales; a pair of points for one country is joined, open for the earlier year and filled for the later one
+function dotFig(f){
+  const W=Math.min(FW,300),t=22,b=30,T=(a,z,d)=>{const o=[];for(let v=a;v<=z+1e-9;v+=d)o.push(Math.round(v*100)/100);return o},ys=T(f.ymin,f.ymax,f.step),xs=T(f.xmin,f.xmax,f.xstep);
+  const l=Math.max(...ys.map(v=>tw(numJ(v))))+9,r=16,H=Math.min(W*.8,220),X=v=>l+(v-f.xmin)/(f.xmax-f.xmin)*(W-l-r),Y=v=>H-b-(v-f.ymin)/(f.ymax-f.ymin)*(H-t-b);
+  let s=`<path d="M${l} ${t}H${W-r}V${H-b}H${l}z" fill="none" ${INK} stroke-width="${LN}"/>`;
+  ys.forEach(v=>{s+=`<path d="M${l} ${Y(v)}h3" ${INK} stroke-width="${LN}"/>`+svgT(l-5,Y(v)+3.6,numJ(v),'end')});xs.forEach(v=>{s+=`<path d="M${X(v)} ${H-b}v-3" ${INK} stroke-width="${LN}"/>`+svgT(X(v),H-b+12.5,numJ(v))});
+  s+=svgT(2,t-9,f.yl,'start')+svgT((l+W-r)/2,H-3,f.xl);let o='';
+  f.pts.forEach(([n,p,at])=>{if(p.length>1)s+=lineAt('M'+p.map(([x,y])=>X(x).toFixed(2)+' '+Y(y).toFixed(2)).join('L'),{dash:0});p.forEach(([x,y],i)=>{o+=mark(p.length>1&&!i?4:0,X(x),Y(y))});
+    const [x,y]=p[p.length-1],q={r:[6,3.6,'start'],l:[-6,3.6,'end'],t:[0,-6,'middle'],b:[0,13,'middle'],u:[5,-6,'start'],d:[5,13,'start']}[at];o+=svgT(X(x)+q[0],Y(y)+q[1],n,q[2],/^[A-Z]$/.test(n)?'class="halo lat"':'class="halo"')});
+  return `<svg class="g" viewBox="0 0 ${W} ${H}" style="width:${W/10}em" role="img" aria-label="${esc(f.title||'図')}">${s+o}</svg>`;
+}
+// two points: a straight line; more: a smooth curve through them (Catmull-Rom)
+function curve(p){let s=`M${p[0].map(v=>v.toFixed(2)).join(' ')}`;if(p.length<3)return s+'L'+p[1].map(v=>v.toFixed(2)).join(' ');for(let i=0;i<p.length-1;i++){const a=p[i-1]||p[i],b=p[i],c=p[i+1],d=p[i+2]||c;s+='C'+[b[0]+(c[0]-a[0])/6,b[1]+(c[1]-a[1])/6,c[0]-(d[0]-b[0])/6,c[1]-(d[1]-b[1])/6,c[0],c[1]].map(v=>v.toFixed(2)).join(' ')}return s}
 function sdFig(f){
-  const W=Math.min(FW,250),H=175,l=34,b=18,X=x=>l+x*(W-l-34),Y=y=>H-b-y*(H-b-14);
-  let s=`<defs><marker id="ah" viewBox="0 0 6 4.4" refX="6" refY="2.2" markerWidth="6" markerHeight="4.4" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L6 2.2L0 4.4z" fill="currentColor"/></marker></defs><path d="M${l} 6V${H-b}H${W-26}M${l-1.5} 10l1.5 -4l1.5 4M${W-30} ${H-b-1.5}l4 1.5l-4 1.5" fill="none" ${INK} stroke-width="${LN}"/>`+svgT(l-5,12,'価格','end')+svgT(W-23,H-b+3.6,'数量','start')+svgT(l-5,H-b+12,'O','end');
-  f.curves.forEach(([n,[a,c],d])=>{s+=`<path d="M${X(a[0])} ${Y(a[1])}L${X(c[0])} ${Y(c[1])}" ${INK} stroke-width=".85" ${d?'stroke-dasharray="3 2"':''}/>`+svgT(X(c[0])+4,Y(c[1])+3.6,n,'start','class="lat"')});
+  const yl=f.yl||'価格',xl=f.xl||'数量',W=Math.min(FW,250),H=175,l=34,b=18,X=x=>l+x*(W-l-34),Y=y=>H-b-y*(H-b-14);
+  let s=`<defs><marker id="ah" viewBox="0 0 6 4.4" refX="6" refY="2.2" markerWidth="6" markerHeight="4.4" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L6 2.2L0 4.4z" fill="currentColor"/></marker></defs><path d="M${l} 6V${H-b}H${W-26}M${l-1.5} 10l1.5 -4l1.5 4M${W-30} ${H-b-1.5}l4 1.5l-4 1.5" fill="none" ${INK} stroke-width="${LN}"/>`+(tw(yl)>20?svgT(l+7,11,yl,'start'):svgT(l-5,12,yl,'end'))+(tw(xl)>20?svgT(W-3,H-b+13,xl,'end'):svgT(W-23,H-b+3.6,xl,'start'))+svgT(l-5,H-b+12,'O','end');
+  f.curves.forEach(([n,p,d])=>{const c=p[p.length-1];s+=`<path d="${curve(p.map(([x,y])=>[X(x),Y(y)]))}" fill="none" ${INK} stroke-width=".85" ${d?'stroke-dasharray="3 2"':''}/>`+(p.length>2?svgT(X(p[2][0])+4,Y(p[2][1])+10,n,'start','class="lat"'):svgT(X(c[0])+(c[0]?4:-5),Y(c[1])+3.6,n,c[0]?'start':'end','class="lat"'))});
   (f.arrows||[]).forEach(([a,c])=>{s+=`<path d="M${X(a[0])} ${Y(a[1])}L${X(c[0])} ${Y(c[1])}" ${INK} stroke-width=".85" marker-end="url(#ah)"/>`});
   return `<svg class="g sd" viewBox="0 0 ${W} ${H}" style="width:${W/10}em" role="img" aria-label="${esc(f.title||'図')}">${s}</svg>`;
 }
@@ -449,7 +498,7 @@ function figHTML(f){
     return `<div class="fig ctable">${cp}<div class="tw"><table>${f.head.length?`<tr>${f.head.map(h=>`<th${h.length<8?' class="w"':''}>${cell(h)}</th>`).join('')}</tr>`:''}${f.rows.map(r=>`<tr>${r.map((c,k)=>`<td class="${k&&/^[－＋\d.,％]+$/.test(c)?'n':!k&&!sh||c.length>9?'l':''}${c.length<9?' w':''}">${cell(c)}</td>`).join('')}</tr>`).join('')}</table></div>${nt}</div>`}
   if(f.kind==='bs'){const col=a=>a.map(([n,v])=>`<div style="flex:${v}"><span>${esc(n)}</span><span>${v.toLocaleString()}</span></div>`).join('');
     return `<div class="fig ctable">${cp}<div class="bs"><div>${col(f.left)}</div><div>${col(f.right)}</div></div>${nt}</div>`}
-  return `<div class="fig">${cp}<div class="frame">${f.kind==='sd'?sdFig(f):lineFig(f)}</div>${nt}</div>`;
+  return `<div class="fig">${cp}<div class="frame">${({sd:sdFig,hbar:hbarFig,pie:pieFig,scatter:dotFig}[f.kind]||lineFig)(f)}</div>${nt}</div>`;
 }
 /* ---------- rendering questions ---------- */
 function ctxBlock(q){
@@ -490,7 +539,7 @@ function optsBlock(q,i,review){
   const isPair=O[0].length>1||O[0][0][0]!=='';
   if(!isPair){
     const texts=O.map(o=>o[0][1]);
-    const labelish=['all3','two4','abcd','order','link'].includes(q.type);
+    const labelish=['all3','two4','abcd','order','yorder','link'].includes(q.type);
     const maxW=2+Math.max(...texts.map(wlen));
     const cols=pickCols(maxW,n);
     const one=cols===1?' txt':'', st=q.type==='all3'||(n===7&&labelish)?'':colStyle(cols);
@@ -507,11 +556,26 @@ function optsBlock(q,i,review){
 function tableBlock(tb){
   return `<div class="ctable"><div class="cap"><b>${esc(tb.cap)}</b><span>${esc(tb.unit||'')}</span></div><div style="overflow-x:auto"><table><tr>${tb.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr>${tb.rows.map(r=>`<tr>${r.map((c,k)=>k?`<td class="n">${esc(c)}</td>`:`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div></div>`;
 }
+// a question of a fixed round is a list of blocks, set in the order they are written
+function blkHTML(q,b){
+  if(b.t==='f') return figHTML(b.f);
+  if(b.t==='w') return candBlock({cands:b.cands});
+  if(b.t==='s') return stmtBlock(b.l);
+  if(b.t==='m') return `<div class="terms">${b.l.map(([l,t])=>`<span><span class="K">${l}</span>${wa(esc(t))}</span>`).join('')}</div>`;
+  if(b.t==='d') return `<div class="cards">${b.l.map(([l,t])=>`<div class="card"><div><p><span class="L">${l}</span>${wa(esc(t))}</p></div></div>`).join('')}</div>`;
+  if(b.ctx==='talk') return `<div class="talk">${b.ps.map((t,k)=>`<p><span class="sp"><b>${b.spk[k]}</b>：</span>${matB(body(t))}</p>`).join('')}</div>`;
+  const memo=b.ctx==='memo';
+  return `${b.title?`<div class="ptitle">${wa(esc(b.title))}</div>`:''}<div class="box ${memo?'memo':'note'}">${b.ps.map(t=>`<p class="l${memo&&/^[・－]/.test(t)?2:1}">${matB(body(t))}</p>`).join('')}</div>`;
+}
 function qHTML(q,i,review){
   const no=i+1;
   if(q.type==='pick') return `<div class="q" id="q${i}"><p class="stem"><span class="qn">問<span>${T.qno[i]}</span></span>${fmt(q.stem,no).replace('(1)・(2)','<span class="K">(1)</span>・<span class="K">(2)</span>')}</p><div class="box stance">${q.pos.map((t,k)=>`<p><span class="K">立場<span class="L">${'ab'[k]}</span></span>　${wa(esc(t))}</p>`).join('')}</div><p class="stem sub"><span class="qn">(1)</span>${fmt('まず，あなたが支持する立場を選び，立場aを選択する場合には①を，立場bを選択する場合には②をマークせよ。«»なお，(1)でどちらを選んでも，(2)の問いには，それぞれに対応する適当な選択肢がある。',no)}</p>${optsBlock(q,i,review)}${review?expHTML(q,i):''}</div>`;
   if(q.type==='link') return `<div class="q sub" id="q${i}">${review?`<span class="mark">${T.ans[i]===q.ans?'○':'×'}</span>`:''}<p class="stem sub"><span class="qn">(2)</span>${fmt('(1)で選択した立場の根拠として適当なものを，次の記述ア～エのうちから二つ選び，その組合せとして最も適当なものを，後の①～⑥のうちから一つ選べ。«»',no)}</p>${stmtBlock(q.stmts)}${optsBlock(q,i,review)}${review?expHTML(q,i):''}</div>`;
   let stem=q.stem;
+  if(q.blk){
+    const mk=review?`<span class="mark" aria-label="${T.ans[i]===q.ans?'正解':'不正解'}">${T.ans[i]===q.ans?'○':'×'}</span>`:'';
+    return `<div class="q" id="q${i}">${mk}<p class="stem"><span class="qn">問<span>${T.qno[i]}</span></span>${fmt(stem,no)}</p>${q.blk.map(b=>blkHTML(q,b)).join('')}${optsBlock(q,i,review)}${review?expHTML(q,i):''}</div>`;
+  }
   if(q._um) stem=`下線部${q._um}に関連して，`+stem;
   let h=`<p class="stem"><span class="qn">問<span>${T.qno[i]}</span></span>${fmt(stem,no)}</p>`;
   if(q.passage) h+=ctxBlock(q);
@@ -527,7 +591,7 @@ function qHTML(q,i,review){
   const mk=review?`<span class="mark" aria-label="${T.ans[i]===q.ans?'正解':'不正解'}">${T.ans[i]===q.ans?'○':'×'}</span>`:'';
   return `<div class="q" id="q${i}">${mk}${h}</div>`;
 }
-function srcLine(q){const s=B.secs[q.s];return `出典：${B.W}集 p.${q.p}　${esc(s[1])}`}
+function srcLine(q){const s=B.secs[q.s];return `出典：${B.W} ${pageOf(q)}　${esc(s[1])}`}
 function filledPassage(q){
   const key=q.key||{};
   return (q.passage||[]).map(x=>Array.isArray(x)?x:[1,x]).map(([lv,t])=>`<p style="padding-left:${lv-1}em">${esc(t).replace(/⟦(.+?)⟧/g,(m,l)=>key[l]!=null?`<span class="fill"><small>${l}</small>${esc(key[l])}</span>`:m)}</p>`).join('');
@@ -538,6 +602,10 @@ function expHTML(q,i){
   const ok=T.ans[i]===q.ans;
   let h=`<div class="exp"><h4>正解 ${cn(CIRC[q.ans])}${T.ans[i]==null?'　（無解答）':ok?'':'　あなたの解答 '+cn(CIRC[T.ans[i]])}</h4>`;
   if(q.passage) h+=filledPassage(q);
+  if(q.key&&q.yo) h+=`<p>${Object.entries(q.key).map(([l,t])=>`<span class="K">${l}</span>　<span class="fill">${wa(esc(t))}</span>`).join('<br>')}</p>`;
+  if(q.why) q.why.forEach(([l,okk,t])=>{h+=`<p>${/[ア-エ]/.test(l)?`<span class="K">${l}</span>`:circ(l)}　${okk?'<span class="okk">正しい。</span>':'<span class="ng">誤り。</span>'}${wa(esc(t))}</p>`});
+  if(q.pair) q.pair.forEach(([l,a,m,t])=>{h+=`<p><span class="K">${l}</span>　${esc(a)} → <span class="L">${m}</span>　<span style="color:var(--ink-sub)">${wa(esc(t))}</span></p>`});
+  if(q.ord) h+=`<p>${q.ord.map(([l,y])=>`<span class="L">${l}</span>（${esc(y)}）`).join(' → ')}</p>`;
   if(q.exp) q.exp.forEach(([l,okk,right,wrong,tt])=>{
     const L=/[ア-エ]/.test(l)?`<span class="K">${l}</span>`:/[a-e]/.test(l)?`<span class="L">${l}</span>`:circ(l);
     h+= okk?`<p>${L}　<span class="okk">正しい。</span></p>`:(right==null?`<p>${L}　<span class="ng">誤り。</span>正しくは，${esc(tt)}</p>`:`<p>${L}　<span class="ng">誤り。</span>「${esc(wrong)}」ではなく「<span class="fill">${esc(right)}</span>」が正しい。<br><span style="color:var(--ink-sub)">${esc(tt).split(esc(right)).join('<span class="fill">'+esc(right)+'</span>')}</span></p>`);
@@ -551,8 +619,8 @@ function expHTML(q,i){
     const idx=[0,1,2].sort((a,b)=>q.years[a]-q.years[b]);
     h+=`<p>${idx.map(k=>`<span class="L">${'abc'[k]}</span>（${q.years[k]}年）`).join(' → ')}</p>`;
   }
-  if(q.ex) h+=`<p>${esc(q.ex)}</p>`;
-  const u=B.updates[q.s], upd=u?`<p class="upd"><b>現在</b>${esc(u)}</p>`:'';
+  if(q.ex) h+=`<p>${q.yo?wa(esc(q.ex)):esc(q.ex)}</p>`;
+  const u=B.updates[q.s], upd=u&&!q.yo?`<p class="upd"><b>現在</b>${esc(u)}</p>`:'';
   return h+`${upd}<div class="src">${srcLine(q)}</div></div>`;
 }
 const QR=n=>`<span class="K">問1</span>～<span class="K">${n}</span>`;
@@ -643,7 +711,7 @@ function paintClock(){const el=$('#tm');if(!el)return;const left=T.limit-T.sec;e
 function timeUp(){$('#cf').innerHTML=`<span class="stat">試験時間が終わりました。</span><button class="btn" id="no">延長して解く</button><button class="btn primary" id="yes">採点する</button>`;$('#no').onclick=()=>updBar(false);$('#yes').onclick=grade}
 function updBar(review){
   clearInterval(timer);
-  const name=T.kind==='set'?`第${T.no}回`:'単元テスト';
+  const name=T.kind==='yo'?`予想問題 第${T.no}回`:T.kind==='set'?`第${T.no}回`:'単元テスト';
   if(review){
     bar.innerHTML=`<span class="ttl">採点結果</span><span class="sp"></span><button class="btn ms-toggle" id="mst">解答用紙</button><button class="btn" id="home">表紙に戻る</button>`;
   }else{
@@ -651,10 +719,10 @@ function updBar(review){
     paintClock(); timer=setInterval(tick,1000);
     $('#grade').onclick=()=>{const left=T.qs.length-marked();
       if(left>0){$('#cf').innerHTML=`<span class="stat">未マークが${left}問あります。採点しますか？</span><button class="btn" id="no">戻る</button><button class="btn primary" id="yes">採点する</button>`;$('#no').onclick=()=>updBar(false);$('#yes').onclick=grade}else grade()};
-    $('#quit').onclick=()=>{keep();cfg.tab=T.kind==='set'?'set':'unit';renderCover()};
+    $('#quit').onclick=()=>{keep();cfg.tab=T.kind;renderCover()};
     updMarks();
   }
-  const ht=$('#home'); if(ht) ht.onclick=()=>{cfg.tab=T.kind==='set'?'set':'unit';renderCover()};
+  const ht=$('#home'); if(ht) ht.onclick=()=>{cfg.tab=T.kind;renderCover()};
   const mt=$('#mst'); if(mt) mt.onclick=()=>$('#ms').classList.toggle('open');
 }
 function updMarks(){const t=`${marked()}/${T.qs.length}`;const a=$('#mk');if(a)a.innerHTML='<i style="font-style:normal">マーク済 </i>'+t;const b=$('#msc');if(b)b.textContent=t}
@@ -677,22 +745,23 @@ function grade(){
     bump(store.stat.f,fieldOf(q),ok);bump(store.stat.m,formOf(q),ok);if(hasFig(q)){store.stat.fig[1]++;if(ok)store.stat.fig[0]++}});
   T.correct=c; T.score=pt;
   const d=new Date(),ds=`${d.getMonth()+1}/${d.getDate()}`;
-  if(T.kind==='set'){const s=pack(T);delete s.limit;delete s.kind;Object.assign(s,{sc:pt,d:ds});store.sets=store.sets.filter(x=>x.no!==T.no);store.sets.push(s);store.sets.sort((a,b)=>a.no-b.no);if(store.sets.length>30)store.sets.shift()}
+  if(T.kind==='yo'){const o=store.yo[T.no]||{n:0,best:0};store.yo[T.no]={sc:pt,d:ds,sec:T.sec,n:o.n+1,best:Math.max(o.best,pt)}}
+  else if(T.kind==='set'){const s=pack(T);delete s.limit;delete s.kind;Object.assign(s,{sc:pt,d:ds});store.sets=store.sets.filter(x=>x.no!==T.no);store.sets.push(s);store.sets.sort((a,b)=>a.no-b.no);if(store.sets.length>30)store.sets.shift()}
   else [...new Set(T.qs.map(q=>q.chunk))].forEach(ch=>{const qq=T.qs.map((q,i)=>[q,i]).filter(([q])=>q.chunk===ch&&q.type!=='pick');const cc=qq.filter(([q,i])=>T.ans[i]===q.ans).length;(store.hist[ch]=store.hist[ch]||[]).push({c:cc,n:qq.length,d:ds});if(store.hist[ch].length>20)store.hist[ch].shift()});
   save(); ls.del(KEY+'-cur'); renderTest(true);
 }
 function resultHTML(){
-  const n=T.qs.filter(q=>q.type!=='pick').length,c=T.correct,full=T.pts.reduce((a,b)=>a+b,0),score=T.kind==='set'?T.score:Math.round(c*100/n),bf={},bm={},fg=[0,0];
+  const n=T.qs.filter(q=>q.type!=='pick').length,c=T.correct,full=T.pts.reduce((a,b)=>a+b,0),score=T.kind!=='unit'?T.score:Math.round(c*100/n),bf={},bm={},fg=[0,0];
   T.qs.forEach((q,i)=>{if(q.type==='pick')return;const ok=T.ans[i]===q.ans;bump(bf,fieldOf(q),ok);bump(bm,formOf(q),ok);if(hasFig(q)){fg[1]++;if(ok)fg[0]++}});
   let f=0; const dai=T.groups.map((g,gi)=>{let a=0,b=0;g.qs.forEach((q,k)=>{b+=T.pts[f+k];if(T.ans[f+k]===q.ans)a+=T.pts[f+k]});f+=g.qs.length;return [gi,a,b]});
   const w=T.qs.map((q,i)=>[q,i]).filter(([q,i])=>q.type!=='pick'&&T.ans[i]!==q.ans);
   return sheet(`<div class="hd">採点結果</div><div class="body">
-   <div class="score"><div class="big">${score}<small> 点／100点</small></div><div class="meta">正答 ${c}問 ／ ${n}問${T.kind==='set'?'':`（素点 ${T.score}／${full}）`}<br>解答時間 ${Math.floor(T.sec/60)}分${String(T.sec%60).padStart(2,'0')}秒${T.limit&&T.sec>T.limit?`（${mmss(T.sec-T.limit)}超過）`:''}</div></div>
-   <div class="startrow" style="justify-content:flex-start;margin:0 0 1.4em"><button class="btn primary" id="retryW" ${w.length?'':'disabled'}>間違えた${w.length}問を解き直す</button><button class="btn" id="again">${T.kind==='set'?'次の回を始める':'同じ条件で新しく出題'}</button><button class="btn" id="home2">表紙に戻る</button></div>
-   ${T.kind==='set'?`<div class="ctl"><h3>大問別の得点</h3></div><table class="bd">${dai.map(([g,a,b])=>`<tr><td>第${g+1}問</td><td class="r">${a}／${b}点</td><td class="r"><span class="meter"><i style="width:${a/b*100}%"></i></span></td></tr>`).join('')}</table>`:''}
+   <div class="score"><div class="big">${score}<small> 点／100点</small></div><div class="meta">正答 ${c}問 ／ ${n}問${T.kind!=='unit'?'':`（素点 ${T.score}／${full}）`}<br>解答時間 ${Math.floor(T.sec/60)}分${String(T.sec%60).padStart(2,'0')}秒${T.limit&&T.sec>T.limit?`（${mmss(T.sec-T.limit)}超過）`:''}</div></div>
+   <div class="startrow" style="justify-content:flex-start;margin:0 0 1.4em"><button class="btn primary" id="retryW" ${w.length?'':'disabled'}>間違えた${w.length}問を解き直す</button><button class="btn" id="again">${T.kind==='yo'?'同じ回をもう一度解く':T.kind==='set'?'次の回を始める':'同じ条件で新しく出題'}</button><button class="btn" id="home2">表紙に戻る</button></div>
+   ${T.kind!=='unit'?`<div class="ctl"><h3>大問別の得点</h3></div><table class="bd">${dai.map(([g,a,b])=>`<tr><td>第${g+1}問</td><td class="r">${a}／${b}点</td><td class="r"><span class="meter"><i style="width:${a/b*100}%"></i></span></td></tr>`).join('')}</table>`:''}
    <div class="ctl"><h3>分野別</h3></div><table class="bd">${meterRows(bf,k=>FIELDS[k])}</table>
    <div class="ctl"><h3>設問の型別</h3></div><table class="bd">${meterRows(bm,k=>FORMS[k])}${fg[1]?meterRows({x:fg},()=>'うち図・表・資料を読む問題'):''}</table>
-   ${w.length?`<div class="ctl"><h3>間違えた問題と見直すページ</h3></div><table class="bd">${w.map(([q,i])=>`<tr><td><a href="#q${i}" data-go="${i}">解答番号${i+1}</a>　${esc(B.secs[q.s][1])}</td><td class="r">${B.W}集 p.${q.p}</td></tr>`).join('')}</table>`:''}
+   ${w.length?`<div class="ctl"><h3>間違えた問題と見直すページ</h3></div><table class="bd">${w.map(([q,i])=>`<tr><td><a href="#q${i}" data-go="${i}">解答番号${i+1}</a>　${esc(B.secs[q.s][1])}</td><td class="r">${pageOf(q)}</td></tr>`).join('')}</table>`:''}
    </div><div class="ft">— 結果 —</div>`,'odd');
 }
 document.addEventListener('click',e=>{
@@ -700,10 +769,10 @@ document.addEventListener('click',e=>{
   const id=e.target.id, go=e.target.dataset&&e.target.dataset.go;
   if(go!=null){e.preventDefault();document.getElementById('q'+go).scrollIntoView()}
   if(id==='retryW'){const w=T.qs.filter((q,i)=>q.type!=='pick'&&T.ans[i]!==q.ans).map(q=>BYID.get(String(q.id)));startTest(null,0,w)}
-  if(id==='again'){if(T.kind==='set')startSet();else{const p=pool();if(p.length)startTest(p,Math.min(cfg.count,p.length));else renderCover()}}
-  if(id==='home2'){cfg.tab=T.kind==='set'?'set':'unit';renderCover()}
+  if(id==='again'){if(T.kind==='yo')startYo(T.no);else if(T.kind==='set')startSet();else{const p=pool();if(p.length)startTest(p,Math.min(cfg.count,p.length));else renderCover()}}
+  if(id==='home2'){cfg.tab=T.kind;renderCover()}
 });
 document.addEventListener('visibilitychange',keep); addEventListener('pagehide',keep);
 renderCover();
-return {makeSet,startSet,setPool,begin,B,get T(){return T},store:()=>store,alike,metaOf,formOf,hasFig,grade};
+return {makeSet,startSet,startYo,setPool,begin,B,get T(){return T},store:()=>store,alike,metaOf,formOf,hasFig,grade};
 }

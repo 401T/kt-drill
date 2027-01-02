@@ -1,5 +1,5 @@
 // Everything is stored on the first visit; after that no network is needed.
-const V='kt-af6a60e9f6', FILES=["./", "style.css", "app.js", "boot.js", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png", "data/meta.json", "data/check-16f8f86a.bin", "data/bank-2aa9bced.bin", "data/fonts-66de393f.bin"];
+const V='kt-f2ed7988df', FILES=["./","style.css","app.js","boot.js","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png","data/meta.json","data/check-16f8f86a.bin","data/bank-f1987961.bin","data/fonts-f9bdd36a.bin"];
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V&&x.startsWith('kt-')).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 // Another app on this address may clear shared storage: put back whatever is missing when the page is opened.
